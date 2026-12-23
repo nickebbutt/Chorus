@@ -99,6 +99,8 @@ public class TestJmxExecutionListener extends AbstractInterpreterTest {
         sysPropsForTest.put("com.sun.management.jmxremote.port", "9999");
         sysPropsForTest.put("com.sun.management.jmxremote", "");
         sysPropsForTest.put("com.sun.management.jmxremote.ssl", "false");
+        //The default JMX agent in recent JDKs only deserializes a limited set of JDK classes, so allow the Chorus tokens too
+        sysPropsForTest.put("com.sun.management.jmxremote.serial.filter.pattern", "org.chorusbdd.chorus.**;java.**;javax.management.**;!*");
         f.runForked(sysPropsForTest, "org.chorusbdd.chorus.selftest.jmxexecutionlistener.ExecutionListenerMain", outStream, 0);
 
         Thread.sleep(3000);  //let the forked listener start up and create its MBeans, no easy way to poll for this
