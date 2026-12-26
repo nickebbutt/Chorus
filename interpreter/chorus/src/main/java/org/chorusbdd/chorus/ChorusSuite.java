@@ -25,6 +25,7 @@ package org.chorusbdd.chorus;
 
 import org.chorusbdd.chorus.annotations.ExecutionPriority;
 import org.chorusbdd.chorus.config.InterpreterPropertyException;
+import org.chorusbdd.chorus.pathscanner.PathNotFoundException;
 import org.chorusbdd.chorus.executionlistener.ExecutionListenerAdapter;
 import org.chorusbdd.chorus.logging.ChorusOut;
 import org.chorusbdd.chorus.results.*;
@@ -123,6 +124,9 @@ public class ChorusSuite extends ParentRunner<ChorusSuite.ChorusFeatureTest> {
                 t = tests.remove(tests.size() - 1);
                 tests.add(new FinalFeature(t.featureToken, t, uniqueScenarioNames));
             }
+        } catch (PathNotFoundException e) {
+            chorus.dispose();
+            throw e;
         } catch (Exception e) {
             e.printStackTrace();
         }

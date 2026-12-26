@@ -43,6 +43,9 @@ public class FilePathScanner {
     public static final FileFilter FEATURE_FILTER = new FeatureFileFilter();
     public static final FileFilter STEP_MACRO_FILTER = new StepMacroFileFilter();
 
+    /**
+     * @throws PathNotFoundException if any of the paths do not exist
+     */
     public List<File> getFeatureFiles(List<String> paths, FileFilter fileFilter) {
         List<File> result = new ArrayList<>();
         for (String fileName : paths) {
@@ -56,8 +59,7 @@ public class FilePathScanner {
                     result.add(f);
                 }
             } else {
-                System.err.printf("Cannot find file or directory named: %s %n", fileName);
-                System.exit(1);
+                throw new PathNotFoundException(fileName);
             }
         }
         return result;

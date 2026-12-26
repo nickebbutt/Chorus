@@ -36,6 +36,7 @@ import org.chorusbdd.chorus.interpreter.subsystem.SubsystemManager;
 import org.chorusbdd.chorus.interpreter.subsystem.SubsystemManagerImpl;
 import org.chorusbdd.chorus.logging.ChorusOut;
 import org.chorusbdd.chorus.pathscanner.FeatureListBuilder;
+import org.chorusbdd.chorus.pathscanner.PathNotFoundException;
 import org.chorusbdd.chorus.results.EndState;
 import org.chorusbdd.chorus.results.ExecutionToken;
 import org.chorusbdd.chorus.results.FeatureToken;
@@ -78,6 +79,8 @@ public class Chorus {
             } catch (InterpreterPropertyException e) {
                 ChorusOut.err.println(e.getMessage());
                 ChorusOut.err.print(ChorusConfigProperty.getHelpText());
+            } catch (PathNotFoundException e) {
+                ChorusOut.err.println(e.getMessage());
             } catch (Throwable t) {
                 ChorusOut.err.println("Chorus encountered an error and had to exit");
                 ChorusOut.err.print(t.toString());
@@ -134,6 +137,7 @@ public class Chorus {
     /**
      * Run interpreter using just the base configuration and the listeners provided
      * @return true, if all tests passed or were marked pending
+     * @throws PathNotFoundException if a feature path or step macro path does not exist
      */
     public boolean run() {
         try {

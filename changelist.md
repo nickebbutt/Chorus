@@ -20,6 +20,7 @@
 | Built in handlers now release all their resources when tests complete or are aborted, so that an embedded interpreter can be used for many test runs |
 | Processes which do not stop when requested at the end of a scenario or feature are now stopped forcibly after 30 seconds. Previously Chorus would wait indefinitely |
 | An embedded interpreter no longer exits the JVM if tests time out and cannot be aborted, this now only happens when running from the command line |
+| An embedded interpreter now throws PathNotFoundException if a feature path or step macro path does not exist. Previously this exited the JVM |
 | Tests now run on a dedicated interpreter thread, instead of the thread which called Chorus |
 | Copyright year updated to 2026 across all source files |
         
