@@ -14,6 +14,12 @@
         <change desc="Java 25 compatibility: project builds and tests pass under JDK 25"/>
         <change desc="JmxInvokerResult wire protocol extended with requiresDocString and requiresDataTable flags"/>
         <change desc="Integration tests added for DocString and DataTable remoting over JMX"/>
+        <change desc="If a step hangs and does not respond to interrupts after a scenario timeout, the tests are now aborted and fail with a summary of the results so far. Previously the interpreter exited without this"/>
+        <change desc="ExecutionListener has a new testsAborted callback, called instead of testsCompleted if a step hangs. Unlike other callbacks this is not called on the interpreter thread"/>
+        <change desc="Built in handlers now release all their resources when tests complete or are aborted, so that an embedded interpreter can be used for many test runs"/>
+        <change desc="Processes which do not stop when requested at the end of a scenario or feature are now stopped forcibly after 30 seconds. Previously Chorus would wait indefinitely"/>
+        <change desc="An embedded interpreter no longer exits the JVM if tests time out and cannot be aborted, this now only happens when running from the command line"/>
+        <change desc="Tests now run on a dedicated interpreter thread, instead of the thread which called Chorus"/>
         <change desc="Copyright year updated to 2026 across all source files"/>
     </version>
     <version>

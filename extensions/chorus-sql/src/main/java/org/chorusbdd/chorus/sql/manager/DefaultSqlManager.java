@@ -30,11 +30,14 @@ import org.chorusbdd.chorus.executionlistener.ExecutionListenerAdapter;
 import org.chorusbdd.chorus.handlerconfig.ConfigurableManager;
 import org.chorusbdd.chorus.logging.ChorusLog;
 import org.chorusbdd.chorus.logging.ChorusLogFactory;
+import org.chorusbdd.chorus.results.CataloguedStep;
 import org.chorusbdd.chorus.results.ExecutionToken;
 import org.chorusbdd.chorus.results.FeatureToken;
+import org.chorusbdd.chorus.results.HungStep;
 import org.chorusbdd.chorus.results.ScenarioToken;
 import org.chorusbdd.chorus.sql.config.SqlConfig;
 import org.chorusbdd.chorus.sql.config.SqlConfigBean;
+import org.chorusbdd.chorus.subsystem.SubsystemResources;
 import org.chorusbdd.chorus.util.ChorusException;
 import org.chorusbdd.chorus.util.FileUtils;
 import org.chorusbdd.chorus.util.function.Tuple2;
@@ -59,16 +62,10 @@ public class DefaultSqlManager extends ConfigurableManager<SqlConfigBean> implem
 
     private FeatureToken feature;
 
-    private CleanupShutdownHook cleanupShutdownHook = new CleanupShutdownHook();
-    
+    private final SubsystemResources resources = new SubsystemResources("SqlManager", this::closeAllConnections);
+
     public DefaultSqlManager() {
         super(SqlConfigBean.class);
-        addShutdownHook();
-    }
-
-    private void addShutdownHook() {
-        log.trace("Adding shutdown hook for SqlManager " + this);
-        Runtime.getRuntime().addShutdownHook(cleanupShutdownHook);
     }
 
     @Override
@@ -100,6 +97,11 @@ public class DefaultSqlManager extends ConfigurableManager<SqlConfigBean> implem
         
         log.debug("Adding database connection for " + sqlConfig.getConfigName());
         configNameToConnectionDetails.put(sqlConfig.getConfigName(), tuple2(connection, sqlConfig));
+
+        if ( resources.isReleased() ) {
+            closeAndRemoveConnection(sqlConfig.getConfigName(), connection);
+            throw new ChorusException("Closed connection to database " + sqlConfig.getConfigName() + " since the tests have ended");
+        }
     }
     
     @Override
@@ -176,6 +178,22 @@ public class DefaultSqlManager extends ConfigurableManager<SqlConfigBean> implem
         class SqlManagerExecutionListener extends ExecutionListenerAdapter {
 
             @Override
+            public void testsStarted(ExecutionToken testExecutionToken, List<FeatureToken> features) {
+                resources.testsStarted();
+            }
+
+            @Override
+            public void testsCompleted(ExecutionToken testExecutionToken, List<FeatureToken> features, Set<CataloguedStep> cataloguedSteps) {
+                resources.testsEnded();
+            }
+
+            @Override
+            public void testsAborted(ExecutionToken testExecutionToken, List<FeatureToken> features, HungStep hungStep) {
+                abortAllConnections();
+                resources.testsEnded();
+            }
+
+            @Override
             public void featureStarted(ExecutionToken testExecutionToken, FeatureToken feature) {
                 DefaultSqlManager.this.feature = feature;
             }
@@ -208,7 +226,37 @@ public class DefaultSqlManager extends ConfigurableManager<SqlConfigBean> implem
 
     private void closeAllConnections() {
         List<Tuple2<Connection, SqlConfig>> allConfigs = new ArrayList<>(configNameToConnectionDetails.values());
-        allConfigs.forEach(c -> closeAndRemoveConnection(c.getTwo().getConfigName(), c.getOne()));
+        allConfigs.forEach(c -> {
+            try {
+                closeAndRemoveConnection(c.getTwo().getConfigName(), c.getOne());
+            } catch (Exception e) {
+                log.error("Failed to close database connection for " + c.getTwo().getConfigName(), e); //carry on and close the others
+            }
+        });
+    }
+
+    /**
+     * A step which hung may still be executing a statement, in which case close() could block until that finishes.
+     * JDBC provides abort() for this purpose, it can safely be called while another thread is using the connection
+     *
+     * If a driver does not support this the connection is not removed here, and so we will try to close it instead
+     */
+    private void abortAllConnections() {
+        configNameToConnectionDetails.forEach((configName, details) -> {
+            log.debug("Aborting connection for database " + configName);
+            try {
+                details.getOne().abort(this::runInBackground);
+                configNameToConnectionDetails.remove(configName);
+            } catch (Exception | AbstractMethodError e) {
+                log.debug("Could not abort database connection for " + configName + " will close it instead", e);
+            }
+        });
+    }
+
+    private void runInBackground(Runnable r) {
+        Thread t = new Thread(r, "SqlManager-AbortConnection");
+        t.setDaemon(true);
+        t.start();
     }
 
     private void closeAndRemoveConnection(String configName, Connection c) {
@@ -220,21 +268,6 @@ public class DefaultSqlManager extends ConfigurableManager<SqlConfigBean> implem
             configNameToConnectionDetails.remove(configName);
         } catch (Exception e) {
             throw new ChorusException("Failed to close database connection for " + configName, e);
-        }
-    }
-
-    /**
-     * If shut down before a scenario completes, try as hard as we can to cleanly close down any open web drivers
-     * Not doing so can leave selenium hub in an inoperable state
-     */
-    private class CleanupShutdownHook extends Thread {
-        public void run() {
-            log.debug("Running Cleanup on shutdown for SqlManager");
-            try {
-                closeAllConnections();
-            } catch (Throwable t) {
-                log.debug("Failed during cleanup", t);
-            }
         }
     }
 

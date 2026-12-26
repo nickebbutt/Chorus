@@ -34,6 +34,7 @@ import org.springframework.context.support.ClassPathXmlApplicationContext;
 import javax.annotation.Resource;
 import java.lang.reflect.Field;
 import java.net.URL;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -160,6 +161,10 @@ public class SpringContextInjector implements SpringInjector {
             log.debug("Destroying spring context " + springContext + " for handler " + handler);
             springContext.springContext.destroy();
         }
+    }
+
+    public void disposeAllContexts() {
+        new ArrayList<>(springContextByCreatingHandler.keySet()).forEach(this::disposeContext);
     }
 
     private class ContextWithURL {

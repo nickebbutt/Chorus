@@ -11,8 +11,8 @@ Chorus --> WARN    - Interrupted during step processing, will TIMEOUT remaining 
   Scenario: The scenario should continue to run
 Chorus --> INFO    - Processing scenario: The scenario should continue to run
     Given Chorus is working properly                                                         PASSED  
-  Scenario: This scenario should trigger a ThreadDeath
-Chorus --> INFO    - Processing scenario: This scenario should trigger a ThreadDeath
+  Scenario: This scenario ignores the first interrupt but not the second
+Chorus --> INFO    - Processing scenario: This scenario ignores the first interrupt but not the second
 Chorus --> WARN    - Scenario timed out after 1000 millis, will interrupt
 Chorus --> WARN    - Scenario timed out after 1000 millis, will interrupt
     Given I enter a perpetually blocked step                                                 PASSED  

@@ -74,7 +74,12 @@ public class ChorusHandlerJmxProxy extends AbstractJmxProxy {
         this.password = password;
 
         //the step metadata won't change so load from the remote MBean and cache it here
-        stepMetadata = (List<JmxInvokerResult>) getAttribute(JMX_EXPORTER_STEP_METADATA);
+        try {
+            stepMetadata = (List<JmxInvokerResult>) getAttribute(JMX_EXPORTER_STEP_METADATA);
+        } catch (RuntimeException e) {
+            destroy(); //otherwise nothing will ever close this connection
+            throw e;
+        }
 
         //debug logging of metadata
         if (log.isDebugEnabled()) {

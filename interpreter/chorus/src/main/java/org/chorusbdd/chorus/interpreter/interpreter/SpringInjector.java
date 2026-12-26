@@ -45,9 +45,14 @@ public interface SpringInjector {
 
         public void disposeContext(Object handler) {
         }
+
+        public void disposeAllContexts() {
+        }
     };
 
     public void injectSpringContext(Object handler, FeatureToken featureToken, String contextFileName) throws Exception;
 
     void disposeContext(Object handler);
+
+    void disposeAllContexts();
 }

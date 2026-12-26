@@ -34,12 +34,18 @@ import org.chorusbdd.chorus.remoting.jmx.serialization.JmxInvokerResult;
 import org.chorusbdd.chorus.remoting.manager.RemotingConfigBean;
 import org.chorusbdd.chorus.remoting.manager.RemotingManager;
 import org.chorusbdd.chorus.remoting.manager.RemotingManagerConfig;
+import org.chorusbdd.chorus.results.CataloguedStep;
 import org.chorusbdd.chorus.results.ExecutionToken;
 import org.chorusbdd.chorus.results.FeatureToken;
+import org.chorusbdd.chorus.results.HungStep;
 import org.chorusbdd.chorus.results.ScenarioToken;
+import org.chorusbdd.chorus.subsystem.SubsystemResources;
+import org.chorusbdd.chorus.util.ChorusException;
 import org.chorusbdd.chorus.stepinvoker.StepInvoker;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Created by nick on 30/08/2014.
@@ -53,11 +59,13 @@ public class JmxRemotingManager extends ConfigurableManager<RemotingConfigBean> 
     /**
      * Map: configName -> proxy
      */
-    private final Map<String, ChorusHandlerJmxProxy> proxies = new HashMap<>();
+    private final Map<String, ChorusHandlerJmxProxy> proxies = new ConcurrentHashMap<>();
     
-    private final List<RemotingManagerConfig> remotingConfigs = new LinkedList<>();
+    private final List<RemotingManagerConfig> remotingConfigs = new CopyOnWriteArrayList<>();
 
-    private Map<RemotingManagerConfig, List<StepInvoker>> remoteInvokersToUse = new HashMap<>();
+    private final Map<RemotingManagerConfig, List<StepInvoker>> remoteInvokersToUse = new ConcurrentHashMap<>();
+
+    private final SubsystemResources resources = new SubsystemResources("JmxRemotingManager", this::closeAllConnections);
 
     public JmxRemotingManager() {
         super(RemotingConfigBean.class);
@@ -104,6 +112,10 @@ public class JmxRemotingManager extends ConfigurableManager<RemotingConfigBean> 
             );
             proxies.put(componentName, proxy);
             remotingConfigs.add(remotingConfig);
+            if ( resources.isReleased() ) {
+                closeConnection(remotingConfig);
+                throw new ChorusException("Closed JMX connection to " + componentName + " since the tests have ended");
+            }
             log.debug("Opened JMX connection to: " + componentName);
         }
         return proxy;
@@ -124,7 +136,11 @@ public class JmxRemotingManager extends ConfigurableManager<RemotingConfigBean> 
      */
     public void closeAllConnections() {
         for(RemotingManagerConfig c : new ArrayList<>(remotingConfigs)) {
-            closeConnection(c);
+            try {
+                closeConnection(c);
+            } catch (Exception e) {
+                log.error("Failed to close JMX connection to: " + c.getConfigName(), e);
+            }
         }
     }
 
@@ -137,6 +153,20 @@ public class JmxRemotingManager extends ConfigurableManager<RemotingConfigBean> 
     @ExecutionPriority(ExecutionPriority.REMOTING_MANAGER_PRIORITY)
     private class RemotingManagerExecutionListener extends ExecutionListenerAdapter {
 
+        @Override
+        public void testsStarted(ExecutionToken testExecutionToken, List<FeatureToken> features) {
+            resources.testsStarted();
+        }
+
+        @Override
+        public void testsCompleted(ExecutionToken testExecutionToken, List<FeatureToken> features, Set<CataloguedStep> cataloguedSteps) {
+            resources.testsEnded();
+        }
+
+        @Override
+        public void testsAborted(ExecutionToken testExecutionToken, List<FeatureToken> features, HungStep hungStep) {
+            resources.testsEnded();
+        }
 
         public void featureCompleted(ExecutionToken testExecutionToken, FeatureToken feature) {
             try {

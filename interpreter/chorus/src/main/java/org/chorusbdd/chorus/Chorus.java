@@ -58,6 +58,7 @@ public class Chorus {
     //are used to set the log implementation in use and these need to be configured first.
     
     private final ExecutionListenerSupport listenerSupport = new ExecutionListenerSupport();
+    private ExecutionListenerFactory executionListenerFactory;
     private final InterpreterBuilder interpreterBuilder;
     private final OutputAndLoggingConfigurer outputAndLoggingConfigurer;
     private final FeatureListBuilder featureListBuilder;
@@ -71,6 +72,8 @@ public class Chorus {
             boolean success = false;
             try {
                 Chorus chorus = new Chorus(args);
+                //only when run from the command line, an embedded interpreter must never exit its host process
+                chorus.interpreter.setExitJvmIfCannotAbort(true);
                 success = chorus.run();
             } catch (InterpreterPropertyException e) {
                 ChorusOut.err.println(e.getMessage());
@@ -123,7 +126,8 @@ public class Chorus {
     }
 
     private void addCustomExecutionListeners() {
-        List<ExecutionListener> listeners = new ExecutionListenerFactory().createExecutionListeners(configReader);
+        executionListenerFactory = new ExecutionListenerFactory();
+        List<ExecutionListener> listeners = executionListenerFactory.createExecutionListeners(configReader);
         listenerSupport.addExecutionListeners(listeners);
     }
 
@@ -132,30 +136,42 @@ public class Chorus {
      * @return true, if all tests passed or were marked pending
      */
     public boolean run() {
-        boolean passed;
-        ExecutionToken t = createExecutionToken();
-        List<FeatureToken> features = getFeatureList(t);
-        startTests(t, features);
-        initializeInterpreter();
-        processFeatures(t, features);
-        endTests(t, features);
-        passed = t.getEndState() == EndState.PASSED || t.getEndState() == EndState.PENDING;
-        dispose();
-        return passed;
+        try {
+            ExecutionToken t = createExecutionToken();
+            List<FeatureToken> features = getFeatureList(t);
+            boolean completed = runTests(t, features);
+
+            //if the tests were aborted the end state doesn't take account of the step which hung
+            return completed && (t.getEndState() == EndState.PASSED || t.getEndState() == EndState.PENDING);
+        } finally {
+            dispose();
+        }
+    }
+
+    /**
+     * Run the tests, from start to end, on the interpreter thread
+     *
+     * If a step hangs then the interpreter thread is abandoned, and listeners are notified on the calling thread
+     *
+     * @return true if the tests completed, or false if they were aborted because a step hung
+     */
+    boolean runTests(ExecutionToken t, List<FeatureToken> features) {
+        return interpreter.runOnInterpreterThread(
+            () -> {
+                //if this fails then no listeners have been told that the tests started, so there is nothing to clean up
+                interpreter.initialize();
+                startTests(t, features);
+                interpreter.runFeatures(t, features);
+                endTests(t, features);
+            },
+            hungStep -> listenerSupport.notifyTestsAborted(t, features, hungStep)
+        );
     }
 
     ExecutionToken createExecutionToken() {
         ExecutionToken executionToken = new ExecutionToken(getSuiteName());
         executionToken.setProfile(configReader.getValue(ChorusConfigProperty.PROFILE));
         return executionToken;
-    }
-
-    void initializeInterpreter() {
-        interpreter.initialize();
-    }
-
-    void processFeatures(ExecutionToken t, List<FeatureToken> features) {
-        interpreter.runFeatures(t, features);
     }
 
     List<FeatureToken> getFeatureList(ExecutionToken executionToken)  {
@@ -189,6 +205,7 @@ public class Chorus {
     }
 
     void dispose() {
+        executionListenerFactory.dispose();
         outputAndLoggingConfigurer.dispose();
     }
 

@@ -29,6 +29,7 @@ import org.chorusbdd.chorus.executionlistener.ExecutionListenerAdapter;
 import org.chorusbdd.chorus.results.CataloguedStep;
 import org.chorusbdd.chorus.results.ExecutionToken;
 import org.chorusbdd.chorus.results.FeatureToken;
+import org.chorusbdd.chorus.results.HungStep;
 import org.chorusbdd.chorus.results.TestSuite;
 import org.chorusbdd.chorus.tools.webagent.filter.TestSuiteFilter;
 import org.chorusbdd.chorus.tools.webagent.store.ExceptionHandlingDecorator;
@@ -97,6 +98,15 @@ public class WebAgentFeatureCache extends ExecutionListenerAdapter {
 
     @Override
     public void testsCompleted(ExecutionToken testExecutionToken, List<FeatureToken> features, Set<CataloguedStep> cataloguedSteps) {
+        addSuite(testExecutionToken, features);
+    }
+
+    @Override
+    public void testsAborted(ExecutionToken testExecutionToken, List<FeatureToken> features, HungStep hungStep) {
+        addSuite(testExecutionToken, features);
+    }
+
+    private void addSuite(ExecutionToken testExecutionToken, List<FeatureToken> features) {
         WebAgentTestSuite testSuite = new WebAgentTestSuite(new TestSuite(testExecutionToken, features));
         addToCachedSuites(testSuite);
         suiteStore.addSuiteToStore(testSuite);

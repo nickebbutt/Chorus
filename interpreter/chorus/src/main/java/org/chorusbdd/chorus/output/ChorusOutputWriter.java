@@ -53,6 +53,14 @@ public interface ChorusOutputWriter {
     void printResults(ResultsSummary summary, List<FeatureToken> features, Set<CataloguedStep> cataloguedSteps);
 
     /**
+     * The tests were aborted because a step hung
+     *
+     * There will be no call to printStepEnd for the steps which were running, so any progress animation should be stopped here
+     */
+    default void printTestsAborted(HungStep hungStep) {
+    }
+
+    /**
      * Print a log message (when the ChorusOutputWriter is being used for log output as well as step output)
      */
     void log(LogLevel type, Object message);

@@ -48,6 +48,8 @@ import java.util.concurrent.TimeUnit;
 class ProcessManagerProcess implements ChorusProcess {
 
     private ChorusLog log = ChorusLogFactory.getLog(ProcessManagerProcess.class);
+    private static final int DEFAULT_STOP_TIMEOUT_SECONDS = 30;
+
     private final ProcessBuilder processBuilder;
     protected String name;
     protected Process process;
@@ -57,8 +59,9 @@ class ProcessManagerProcess implements ChorusProcess {
     private ProcessOutputPatternMatcher stdErrPatternMatcher;
 
     //output stream/writer to write to the process std in
-    private OutputStream outputStream;
-    private BufferedWriter outputWriter;
+    //volatile since the process may be destroyed on a different thread if the tests are aborted
+    private volatile OutputStream outputStream;
+    private volatile BufferedWriter outputWriter;
     private ProcessOutputConfiguration outputConfig;
     private NamedProcess namedProcess;
 
@@ -132,15 +135,26 @@ class ProcessManagerProcess implements ChorusProcess {
     }
 
     public void destroy() {
+        destroy(DEFAULT_STOP_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    }
+
+    /**
+     * This does not require any lock which could be held by a step
+     */
+    public void destroy(long timeout, TimeUnit timeUnit) {
         try {
             // destroying the process will close its stdout/stderr and so cause our ProcessRedirector daemon threads to exit
             log.debug("Destroying process " + process);
             process.destroy();
             try {
-                //this ensures that all of the processes resources are cleaned up before proceeding
-                process.waitFor();
+                //waiting ensures that all of the processes resources are cleaned up before proceeding
+                if ( ! process.waitFor(timeout, timeUnit) ) {
+                    log.warn("Process " + name + " did not stop when requested, will stop it forcibly");
+                    process.destroyForcibly().waitFor(timeout, timeUnit);
+                }
             } catch (InterruptedException e) {
                 log.error("Interrupted while waiting for process to terminate",e);
+                process.destroyForcibly();
             }
         } finally {
             closeStreams();

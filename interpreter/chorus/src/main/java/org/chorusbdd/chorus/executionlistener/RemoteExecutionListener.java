@@ -52,6 +52,11 @@ public class RemoteExecutionListener implements RemoteExecutionListenerMBean {
         chorusExecutionListener.testsCompleted(testExecutionToken, features, cataloguedStepSet);
     }
 
+    @Override
+    public void testsAborted(ExecutionToken testExecutionToken, List<FeatureToken> features, HungStep hungStep) {
+        chorusExecutionListener.testsAborted(testExecutionToken, features, hungStep);
+    }
+
     public void featureStarted(ExecutionToken testExecutionToken, FeatureToken feature) {
         chorusExecutionListener.featureStarted(testExecutionToken, feature);
     }

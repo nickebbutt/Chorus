@@ -156,13 +156,11 @@ public class ChorusSuite extends ParentRunner<ChorusSuite.ChorusFeatureTest> {
                 @Override
                 public void run() {
                     try {
-                        chorus.startTests(executionToken, features);
-                        chorus.initializeInterpreter();
-                        chorus.processFeatures(executionToken, features);
-                        chorus.endTests(executionToken, features);
-                        chorus.dispose();
+                        chorus.runTests(executionToken, features);
                     } catch (Exception e) {
                         e.printStackTrace();
+                    } finally {
+                        chorus.dispose();
                     }
                 }
             });
@@ -374,7 +372,10 @@ public class ChorusSuite extends ParentRunner<ChorusSuite.ChorusFeatureTest> {
 
         public String getErrorDescription() {
             String exception = scenarioToken.getException();
-            return scenarioName + (exception == null ? "" : " " + exception);
+            HungStep hungStep = executionListener.getHungStep();
+            boolean notCompleted = scenarioToken.getSteps().stream().anyMatch(s -> s.getEndState() == StepEndState.NOT_RUN);
+            return scenarioName + (exception == null ? "" : " " + exception) +
+                (hungStep != null && notCompleted ? " did not complete, the tests were aborted since a step hung: " + hungStep : "");
         }
     }
 
@@ -384,7 +385,7 @@ public class ChorusSuite extends ParentRunner<ChorusSuite.ChorusFeatureTest> {
 
         long waitForTestStartLimit = Long.parseLong(System.getProperty("chorusJUnitScenarioTimeout", "10"));   //10 seconds
         long waitForFeatureLimit = Long.parseLong(System.getProperty("chorusJUnitFeatureTimeout", "300"));    //5 mins
-        long waitForScenarioLimit = Long.parseLong(System.getProperty("chorusJUnitScenarioTimeout", "600"));   //10 mins
+        long waitForScenarioLimit = Long.parseLong(System.getProperty("chorusJUnitScenarioTimeout", "1200"));   //20 mins, must exceed 3 x the default scenario timeout (when the tests are aborted if a step hangs)
 
         private CyclicBarrier startBarrier = new CyclicBarrier(2);
         private volatile List<FeatureToken> features;
@@ -397,6 +398,9 @@ public class ChorusSuite extends ParentRunner<ChorusSuite.ChorusFeatureTest> {
 
 
         private volatile boolean timedOut = false;
+
+        //set if the tests were aborted
+        private volatile HungStep hungStep;
 
         @Override
         public void testsStarted(ExecutionToken testExecutionToken, List<FeatureToken> features) {
@@ -445,14 +449,48 @@ public class ChorusSuite extends ParentRunner<ChorusSuite.ChorusFeatureTest> {
             pauseForJUnitOutput();
         }
 
+        /**
+         * There will be no more callbacks, so make sure JUnit isn't left waiting for them
+         */
+        @Override
+        public void testsAborted(ExecutionToken testExecutionToken, List<FeatureToken> features, HungStep hungStep) {
+            this.hungStep = hungStep;
+            release(startBarrier);
+            release(featureBarrier);
+            release(scenarioBarrier);
+        }
+
+        /**
+         * If JUnit is already waiting then this lets it proceed. Otherwise this breaks the barrier, so JUnit can't subsequently
+         * wait there
+         */
+        private void release(CyclicBarrier cyclicBarrier) {
+            try {
+                cyclicBarrier.await(0, TimeUnit.SECONDS);
+            } catch (Exception e) {
+                //expected if JUnit was not waiting
+            }
+        }
+
+        public HungStep getHungStep() {
+            return hungStep;
+        }
+
         public boolean isTimedOut() {
             return timedOut;
         }
 
         private void await(CyclicBarrier cyclicBarrier, long length, String desc) {
+            if ( hungStep != null ) {
+                return;
+            }
+
             try {
                 cyclicBarrier.await(length, TimeUnit.SECONDS);
             } catch (Exception e) {
+                if ( hungStep != null ) {
+                    return;
+                }
                 e.printStackTrace();
                 System.err.println("Timed out waiting for " + desc);
                 System.out.println("Timed out waiting for " + desc);

@@ -30,7 +30,8 @@ import org.chorusbdd.chorus.output.AbstractChorusOutputWriterDecorator;
 import org.chorusbdd.chorus.output.ChorusOutputWriter;
 import org.chorusbdd.chorus.results.*;
 
-import java.util.Iterator;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Set;
@@ -52,6 +53,8 @@ public class InterpreterOutputExecutionListener extends AbstractChorusOutputWrit
 
     private int stepMacroDepth = 0;
 
+    private final List<FeatureToken> completedFeatures = new ArrayList<>();
+
     private TokenLogCapture tokenLogCapture = new TokenLogCapture();
 
     public InterpreterOutputExecutionListener(boolean showSummary, boolean verbose, ChorusOutputWriter chorusOutFormatter) {
@@ -62,6 +65,7 @@ public class InterpreterOutputExecutionListener extends AbstractChorusOutputWrit
 
     @Override
     public void testsStarted(ExecutionToken testExecutionToken, List<FeatureToken> features) {
+        completedFeatures.clear();
         tokenLogCapture.setLastToken(testExecutionToken);
     }
 
@@ -73,6 +77,7 @@ public class InterpreterOutputExecutionListener extends AbstractChorusOutputWrit
 
     @Override
     public void featureCompleted(ExecutionToken testExecutionToken, FeatureToken feature) {
+        completedFeatures.add(feature);
         printMessage(""); //just a blank line between features
     }
 
@@ -114,6 +119,16 @@ public class InterpreterOutputExecutionListener extends AbstractChorusOutputWrit
     }
 
     @Override
+    public void testsAborted(ExecutionToken testExecutionToken, List<FeatureToken> features, HungStep hungStep) {
+        tokenLogCapture.stop();
+        printTestsAborted(hungStep);
+        if (showSummary) {
+            printMessage("Results before the tests were aborted:");
+            printResults(testExecutionToken.getResultsSummary(), completedFeatures, Collections.emptySet());
+        }
+    }
+
+    @Override
     public void log(LogLevel type, Object message) {
         tokenLogCapture.addInterpreterOutput(type, message);
         super.log(type, message);
@@ -128,54 +143,68 @@ public class InterpreterOutputExecutionListener extends AbstractChorusOutputWrit
     /**
      * Capture interpreter output into the current Token so this can be serialized and sent to remote agents
      * or stored along with the rest of the execution history
+     *
+     * Any thread may log, but only the interpreter thread may change the tokens. So output logged by other threads is
+     * cached until the interpreter thread next logs or moves on to another token. This also takes care of any output which we
+     * receive before the call to 'testsStarted', otherwise we'd miss some key startup output
      */
     private class TokenLogCapture {
 
+        private Thread interpreterThread;
         private AbstractToken lastToken;
+        private boolean stopped;
 
-        //cache any log output which we receive before the call to 'testsStarted', otherwise we'd miss some key startup output
-        private List<String> cachedLogOutput = new LinkedList<>();
+        private final List<String> cachedLogOutput = new LinkedList<>();
         private Throwable cachedThrowable;
 
-        void setLastToken(AbstractToken lastToken) {
-            this.lastToken = lastToken;
+        /**
+         * Called on the interpreter thread
+         */
+        synchronized void setLastToken(AbstractToken token) {
+            interpreterThread = Thread.currentThread();
+            if ( lastToken == null ) {
+                lastToken = token;
+            }
+            flushCachedOutput();
+            lastToken = token;
         }
 
-        void addInterpreterOutput(LogLevel type, Object message) {
-            String logLine = String.format("%s --> %-7s - %s", "Chorus", type, message);
-            if ( lastToken == null ) {
-                cachedLogOutput.add(logLine);
-            } else {
-                flushCachedOutput();
-                lastToken.addInterpreterOutput(logLine);
+        synchronized void addInterpreterOutput(LogLevel type, Object message) {
+            if ( ! stopped ) {
+                cachedLogOutput.add(String.format("%s --> %-7s - %s", "Chorus", type, message));
+                flushIfInterpreterThread();
             }
         }
 
-        void addInterpreterError(LogLevel type, Throwable t) {
-            if ( lastToken == null ) {
+        synchronized void addInterpreterError(LogLevel type, Throwable t) {
+            if ( ! stopped ) {
                 cachedThrowable = t;
-            } else {
-                flushCachedOutput();
-                lastToken.setThrowable(t);
+                flushIfInterpreterThread();
             }
         }
 
-        //if we received any output before the 'testsStarted' callback then make sure it is captured
-        //in the ExecutionToken
-        private void flushCachedOutput() {
-            Iterator<String> i = cachedLogOutput.iterator();
-            while( i.hasNext()) {
-                lastToken.addInterpreterOutput(i.next());
-                i.remove();
+        /**
+         * Once the tests are aborted the tokens must not change, even if the step which hung is still running and logs something
+         */
+        synchronized void stop() {
+            stopped = true;
+        }
+
+        private void flushIfInterpreterThread() {
+            if ( Thread.currentThread() == interpreterThread ) {
+                flushCachedOutput();
             }
+        }
+
+        private void flushCachedOutput() {
+            cachedLogOutput.forEach(lastToken::addInterpreterOutput);
+            cachedLogOutput.clear();
 
             if ( cachedThrowable != null) {
                 lastToken.setThrowable(cachedThrowable);
                 cachedThrowable = null;
             }
         }
-
-
     }
 
 }

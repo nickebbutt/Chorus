@@ -38,7 +38,15 @@ public interface ChorusProcess {
 
     boolean isStopped();
 
+    /**
+     * Ask the process to stop, and forcibly stop it if it hasn't done so within a default time
+     */
     void destroy();
+
+    /**
+     * Ask the process to stop, and forcibly stop it if it hasn't done so within the time supplied
+     */
+    void destroy(long timeout, TimeUnit timeUnit);
 
     void waitFor() throws InterruptedException;
 

@@ -25,6 +25,7 @@ package org.chorusbdd.chorus.interpreter.interpreter;
 
 import org.chorusbdd.chorus.context.ChorusContext;
 import org.chorusbdd.chorus.executionlistener.ExecutionListenerSupport;
+import org.chorusbdd.chorus.interpreter.interpreter.HungStepGuard.InterpreterAbandonedError;
 import org.chorusbdd.chorus.logging.ChorusLog;
 import org.chorusbdd.chorus.logging.ChorusLogFactory;
 import org.chorusbdd.chorus.parser.StepMacro;
@@ -63,10 +64,12 @@ public class StepProcessor {
     private boolean dryRun;
     private volatile boolean interruptingOnTimeout;
     private ContextVariableStepExpander contextVariableStepExpander = new ContextVariableStepExpander();
+    private final HungStepGuard hungStepGuard;
 
 
-    public StepProcessor(ExecutionListenerSupport executionListenerSupport) {
+    StepProcessor(ExecutionListenerSupport executionListenerSupport, HungStepGuard hungStepGuard) {
         this.executionListenerSupport = executionListenerSupport;
+        this.hungStepGuard = hungStepGuard;
     }
 
     public void setDryRun(boolean dryRun) {
@@ -75,6 +78,10 @@ public class StepProcessor {
 
     public void setInterruptingOnTimeout(boolean interruptingOnTimeout) {
         this.interruptingOnTimeout = interruptingOnTimeout;
+    }
+
+    public boolean isInterruptingOnTimeout() {
+        return interruptingOnTimeout;
     }
 
     /**
@@ -225,6 +232,7 @@ public class StepProcessor {
         log.debug("Now executing the step using method " + stepMatcher);
         long startTime = System.currentTimeMillis();
         StepInvoker foundStepInvoker = null;
+        boolean abandoned = false;
         try {
             //call the step method using reflection
             foundStepInvoker = stepMatcher.getFoundStepInvoker();
@@ -246,6 +254,9 @@ public class StepProcessor {
 
             endState = StepEndState.PASSED;
             executionToken.incrementStepsPassed();
+        } catch (InterpreterAbandonedError e) {
+            abandoned = true;  //the tests were aborted, we must not change the results
+            throw e;
         } catch (InvocationTargetException e) {
             Throwable cause = e.getCause();                      
             endState = handleRootCause(executionToken, step, cause);
@@ -255,10 +266,12 @@ public class StepProcessor {
         } catch (Throwable t) {
             endState = handleRootCause(executionToken, step, t);
         } finally {
-            long executionTime = System.currentTimeMillis() - startTime;
-            step.setTimeTaken(executionTime);
-            if ( foundStepInvoker != null) {
-                stepCatalogue.addExecutedStep(foundStepInvoker, executionTime, StepEndState.PASSED == endState);
+            if ( ! abandoned ) {
+                long executionTime = System.currentTimeMillis() - startTime;
+                step.setTimeTaken(executionTime);
+                if ( foundStepInvoker != null) {
+                    stepCatalogue.addExecutedStep(foundStepInvoker, executionTime, StepEndState.PASSED == endState);
+                }
             }
         }
         return endState;
@@ -294,10 +307,16 @@ public class StepProcessor {
         }
 
         StepRetryDecorator retryInvoker = new StepRetryDecorator(foundStepInvoker);
-        ResultWithRetryCount resultWithRetryCount = retryInvoker.invoke(
-            step.getTokenId(),
-            args
-        );
+        ResultWithRetryCount resultWithRetryCount;
+        hungStepGuard.stepMethodStarted(step);
+        try {
+            resultWithRetryCount = retryInvoker.invoke(
+                step.getTokenId(),
+                args
+            );
+        } finally {
+            hungStepGuard.stepMethodFinished();
+        }
         step.setRetryAttempts(resultWithRetryCount.getRetryAttempts());
         return resultWithRetryCount.getResult();
     }
@@ -311,8 +330,6 @@ public class StepProcessor {
             endState = handleStepPendingException(executionToken, step, (StepPendingException) cause);
         } else if (cause instanceof InterruptedException || cause instanceof InterruptedIOException) {
             endState = handleInterruptedException(executionToken, step, cause);
-        } else if (cause instanceof ThreadDeath ) {
-            endState = handleThreadDeath();
         } else {
             endState = handleGenericException(executionToken, step, cause);
         }
@@ -340,12 +357,6 @@ public class StepProcessor {
         String location = ExceptionHandling.getExceptionLocation(cause);
         String exceptionSimpleName = cause.getClass().getSimpleName();
         return location + exceptionSimpleName;
-    }
-
-    private StepEndState handleThreadDeath() {
-        //thread has been stopped due to scenario timeout?
-        log.error("ThreadDeath exception during step processing, tests will terminate");
-        throw new ThreadDeath();  //we have to rethrow to actually kill the thread
     }
 
     private StepEndState handleInterruptedException(ExecutionToken executionToken, StepToken step, Throwable cause) {

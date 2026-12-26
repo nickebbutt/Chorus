@@ -94,6 +94,9 @@ public class AbstractJmxProxy {
 
             mBeanServerConnection = jmxConnector.getMBeanServerConnection();
         } catch (Exception e) {
+            if ( jmxConnector != null ) {
+                destroy();
+            }
             String msg = String.format("Failed to connect to mBean server on (%s:%s)", host, jmxPort);
             log.error(msg);
             throw new ChorusException(msg, connectException == null ? e : connectException);
@@ -123,6 +126,7 @@ public class AbstractJmxProxy {
                 throw new ChorusException(msg);
             }
         } catch (Exception e) {
+            destroy(); //otherwise nothing will ever close this connection
             String msg = String.format("Failed to lookup mBean with name (%s) on server (%s:%s)", mBeanName, host, jmxPort);
             log.error(msg);
             throw new ChorusException(msg, e);

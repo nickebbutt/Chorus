@@ -49,9 +49,7 @@ public class NamedExecutors {
 
         public void uncaughtException(Thread t, Throwable e) {
             super.uncaughtException(t, e);
-            if ( ! (e instanceof ThreadDeath)) {
-                System.err.println("An Uncaught Exception Shut Down Thread " + t.getName() + e);
-            }
+            System.err.println("An Uncaught Exception Shut Down Thread " + t.getName() + e);
         }
     }
     private static ThreadGroup threadDeathLoggingThreadGroup = new LogOnErrorThreadGroup();

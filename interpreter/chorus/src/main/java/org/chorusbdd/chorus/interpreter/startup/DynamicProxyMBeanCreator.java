@@ -106,7 +106,6 @@ public class DynamicProxyMBeanCreator {
         return (T) Proxy.newProxyInstance(mxbeanInterface.getClassLoader(), new Class[]{mxbeanInterface}, handler);
     }
 
-    //@TODO arrange to close the connection? At what point?
     public void dispose() {
         try {
             jmxConnector.close();

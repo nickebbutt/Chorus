@@ -46,6 +46,10 @@ public class ExecutionListenerAdapter implements ExecutionListener {
     }
 
     @Override
+    public void testsAborted(ExecutionToken testExecutionToken, List<FeatureToken> features, HungStep hungStep) {
+    }
+
+    @Override
     public void featureStarted(ExecutionToken testExecutionToken, FeatureToken feature) {
     }
 

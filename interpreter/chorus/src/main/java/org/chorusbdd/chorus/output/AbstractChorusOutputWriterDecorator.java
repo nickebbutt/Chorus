@@ -78,6 +78,11 @@ public abstract class AbstractChorusOutputWriterDecorator implements ChorusOutpu
     }
 
     @Override
+    public void printTestsAborted(HungStep hungStep) {
+        wrappedFormatter.printTestsAborted(hungStep);
+    }
+
+    @Override
     public void log(LogLevel type, Object message) {
         wrappedFormatter.log(type, message);
     }

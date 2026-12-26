@@ -47,6 +47,8 @@ public class ExecutionListenerFactory {
 
     private ChorusLog log = ChorusLogFactory.getLog(ExecutionListenerFactory.class);
 
+    private final List<DynamicProxyMBeanCreator> remoteConnections = new ArrayList<>();
+
     public List<ExecutionListener> createExecutionListeners(ConfigProperties config) {
         List<ExecutionListener> result = new ArrayList<>();
 
@@ -54,6 +56,14 @@ public class ExecutionListenerFactory {
         addProxyForRemoteJmxListener(config.getValues(ChorusConfigProperty.JMX_LISTENER), result);
         addUserExecutionListeners(config, result);
         return result;
+    }
+
+    /**
+     * Close the connections to any remote listeners, once the tests have ended
+     */
+    public void dispose() {
+        remoteConnections.forEach(DynamicProxyMBeanCreator::dispose);
+        remoteConnections.clear();
     }
 
     private void addUserExecutionListeners(ConfigProperties config, List<ExecutionListener> result) {
@@ -105,6 +115,7 @@ public class ExecutionListenerFactory {
             int port = Integer.valueOf(t.nextToken());
             DynamicProxyMBeanCreator h = new DynamicProxyMBeanCreator(host, port);
             h.connect();
+            remoteConnections.add(h);
             result.add(h.createMBeanProxy(RemoteExecutionListenerMBean.JMX_EXECUTION_LISTENER_NAME, RemoteExecutionListenerMBean.class));
         } catch (Throwable t) {
             log.warn("Failed to create proxy for jmx execution listener at " + hostAndPort);

@@ -6,7 +6,7 @@ Feature: Scenario Timeout
   This may or may not succeed in waking the blocked thread
   If it does succeed then the steps which was interrupted should be marked with TIMEOUT state and subsequent threads are skipped
 
-  If interrupting fails to make the interpreter proceed, then eventually the interpreter thread should be killed and the tests fail
+  If the first interrupt fails to make the interpreter proceed then we try again. See the hungstep tests for what happens if that fails too
   While running this test we set the timeout value to 1 second
 
   We are not counting TIMEOUT separately from FAILED in the summary stats since timeout should be rare and we wish to be succinct
@@ -23,6 +23,6 @@ Feature: Scenario Timeout
     Given Chorus is working properly
 
 
-  Scenario: This scenario should trigger a ThreadDeath
+  Scenario: This scenario ignores the first interrupt but not the second
     Given I enter a perpetually blocked step
 

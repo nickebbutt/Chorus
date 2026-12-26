@@ -33,14 +33,18 @@ import org.chorusbdd.chorus.logging.ChorusLogFactory;
 import org.chorusbdd.chorus.processes.manager.config.*;
 import org.chorusbdd.chorus.processes.manager.process.ChorusProcess;
 import org.chorusbdd.chorus.processes.manager.process.NamedProcess;
+import org.chorusbdd.chorus.results.CataloguedStep;
 import org.chorusbdd.chorus.results.ExecutionToken;
 import org.chorusbdd.chorus.results.FeatureToken;
+import org.chorusbdd.chorus.results.HungStep;
 import org.chorusbdd.chorus.results.ScenarioToken;
+import org.chorusbdd.chorus.subsystem.SubsystemResources;
 import org.chorusbdd.chorus.util.ChorusException;
 import org.chorusbdd.chorus.util.NamedExecutors;
 import org.chorusbdd.chorus.util.assertion.ChorusAssert;
 
-import java.util.HashSet;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
@@ -65,7 +69,12 @@ public class ProcessManagerImpl extends ConfigurableManager<ProcessConfigBean> i
 
     private final Map<String, NamedProcess> processes = new ConcurrentHashMap<>();
 
-    private final CleanupShutdownHook cleanupShutdownHook = new CleanupShutdownHook();
+    /**
+     * How long processes which are still running when the tests end are allowed to stop, before we stop them forcibly
+     */
+    private static final int STOP_TIMEOUT_SECONDS = 10;
+
+    private final SubsystemResources resources = new SubsystemResources("ProcessManager", this::stopAllProcesses);
     
     private ExecutionListener processManagerExecutionListener = new ProcessManagerExecutionListener();
     private ChorusProcessFactory chorusProcessFactory = new ChorusProcessFactory();
@@ -74,7 +83,6 @@ public class ProcessManagerImpl extends ConfigurableManager<ProcessConfigBean> i
 
     public ProcessManagerImpl() {
         super(ProcessConfigBean.class);
-        addShutdownHook();
     }
 
 
@@ -104,6 +112,10 @@ public class ProcessManagerImpl extends ConfigurableManager<ProcessConfigBean> i
         namedProcess.setProcess(chorusProcess);
 
         processes.put(processName, namedProcess);
+        if ( resources.isReleased() ) {
+            removeAndDestroy(processName);
+            throw new ChorusException("Stopped process " + processName + " since the tests have ended");
+        }
 
         chorusProcess.checkNoFailureWithin(namedProcess.getProcessCheckDelay());
     }
@@ -166,10 +178,27 @@ public class ProcessManagerImpl extends ConfigurableManager<ProcessConfigBean> i
         }
     }
 
-    public synchronized void stopAllProcesses() {
-        final Set<String> processNames = new HashSet<>(processes.keySet());
-        for (final String name : processNames) {
-            stopProcess(name);
+    /**
+     * This is not synchronized, since if the tests are aborted a step which hung may still hold the lock, e.g. if it is blocked
+     * writing to a process. Destroying the process is likely to unblock it.
+     *
+     * Processes which don't stop when requested are stopped forcibly, so that they can't outlive the tests
+     */
+    public void stopAllProcesses() {
+        for (final String name : new ArrayList<>(processes.keySet())) {
+            try {
+                removeAndDestroy(name);
+            } catch (Exception e) {
+                log.warn("Error when stopping process named " + name, e);
+            }
+        }
+    }
+
+    private void removeAndDestroy(String processName) {
+        NamedProcess p = processes.remove(processName); //atomic, so only one thread will destroy each process
+        if ( p != null ) {
+            p.getProcess().destroy(STOP_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            log.debug("Stopped process: " + processName);
         }
     }
 
@@ -301,23 +330,6 @@ public class ProcessManagerImpl extends ConfigurableManager<ProcessConfigBean> i
         }
     }
 
-    private void addShutdownHook() {
-        log.trace("Adding shutdown hook for ProcessHandler " + this);
-        Runtime.getRuntime().addShutdownHook(cleanupShutdownHook);
-    }
-
-    /**
-     * If shut down before a scenario completes, try as hard as we can to
-     * stop any processes under test which Chorus started, since these do not appear
-     * to die automatically with the parent in all environments
-     */
-    private class CleanupShutdownHook extends Thread {
-        public void run() {
-            log.debug("Running Cleanup on shutdown for ProcessHandler " + this);
-            stopAllProcesses();
-        }
-    }
-
     public ExecutionListener getExecutionListener() {
         return processManagerExecutionListener;
     }
@@ -325,6 +337,21 @@ public class ProcessManagerImpl extends ConfigurableManager<ProcessConfigBean> i
 
     @ExecutionPriority(ExecutionPriority.PROCESS_MANAGER_PRIORITY)
     private class ProcessManagerExecutionListener extends ExecutionListenerAdapter {
+
+        @Override
+        public void testsStarted(ExecutionToken testExecutionToken, List<FeatureToken> features) {
+            resources.testsStarted();
+        }
+
+        @Override
+        public void testsCompleted(ExecutionToken testExecutionToken, List<FeatureToken> features, Set<CataloguedStep> cataloguedSteps) {
+            resources.testsEnded();
+        }
+
+        @Override
+        public void testsAborted(ExecutionToken testExecutionToken, List<FeatureToken> features, HungStep hungStep) {
+            resources.testsEnded();
+        }
 
         public void featureStarted(ExecutionToken testExecutionToken, FeatureToken feature) {
             ProcessManagerImpl.this.featureToken = feature;

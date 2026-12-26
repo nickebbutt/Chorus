@@ -1,0 +1,24 @@
+Feature: Hung Step                                                                                   
+Chorus --> INFO    - Running feature from file: src/test/java/org/chorusbdd/chorus/selftest/hungstep/hungstep1.feature
+  Scenario: This scenario completes before the step hangs
+Chorus --> INFO    - Processing scenario: This scenario completes before the step hangs
+    Given Chorus is working properly                                                         PASSED  
+  Scenario: A step hangs
+Chorus --> INFO    - Processing scenario: A step hangs
+    Given Chorus is working properly                                                         PASSED  
+    When I run a step macro which hangs                                                     
+    .. Given Chorus is working properly                                                      PASSED  
+Chorus --> WARN    - Scenario timed out after 1000 millis, will interrupt
+Chorus --> WARN    - Scenario timed out after 1000 millis, will interrupt
+Chorus --> ERROR   - Step 'When I hang and ignore interrupts' in scenario 'A step hangs' of feature 'Hung Step' did not respond to interrupt after scenario timeout, will abort the tests
+
+Tests aborted, a step hung and did not respond to being interrupted:
+  Feature:  Hung Step
+  Scenario: A step hangs
+  Step:     When I hang and ignore interrupts
+Any steps, scenarios and features after this were not run. The step was blocked here:
+Results before the tests were aborted:
+
+Features  (total:0) (passed:0) (failed:0)
+Scenarios (total:1) (passed:1) (failed:0)
+Steps     (total:3) (passed:3) (failed:0) (undefined:0) (pending:0) (skipped:0)

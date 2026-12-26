@@ -29,10 +29,13 @@ import org.chorusbdd.chorus.executionlistener.ExecutionListener;
 import org.chorusbdd.chorus.executionlistener.ExecutionListenerAdapter;
 import org.chorusbdd.chorus.handlerconfig.ConfigurableManager;
 import org.chorusbdd.chorus.logging.*;
+import org.chorusbdd.chorus.results.CataloguedStep;
 import org.chorusbdd.chorus.results.ExecutionToken;
 import org.chorusbdd.chorus.results.FeatureToken;
+import org.chorusbdd.chorus.results.HungStep;
 import org.chorusbdd.chorus.results.ScenarioToken;
 import org.chorusbdd.chorus.stepinvoker.StepInvoker;
+import org.chorusbdd.chorus.subsystem.SubsystemResources;
 import org.chorusbdd.chorus.websockets.config.WebSocketsConfig;
 import org.chorusbdd.chorus.websockets.config.WebSocketsConfigBean;
 import org.chorusbdd.chorus.websockets.message.*;
@@ -51,7 +54,7 @@ public class WebSocketsManagerImpl extends ConfigurableManager<WebSocketsConfigB
 
     private static ChorusLog log = ChorusLogFactory.getLog(WebSocketsManagerImpl.class);
 
-    private ChorusWebSocketServer webSocketServer;
+    private volatile ChorusWebSocketServer webSocketServer;
     private final AtomicBoolean isRunning = new AtomicBoolean();
 
     private final Map<String, WebSocketClientStepInvoker> stepIdToInvoker = new ConcurrentHashMap<>();
@@ -59,21 +62,15 @@ public class WebSocketsManagerImpl extends ConfigurableManager<WebSocketsConfigB
     private final Set<String> connectedClients = Collections.newSetFromMap(new ConcurrentHashMap<>());
     private final Set<String> alignedClients = Collections.newSetFromMap(new ConcurrentHashMap<>());
 
-    private CleanupShutdownHook cleanupShutdownHook = new CleanupShutdownHook();
-    
+    private final SubsystemResources resources = new SubsystemResources("WebSocketsManager", this::stopWebSocketServer);
+
     /**
      * At present we only support one step server instance, the 'default', and this is the config
      */
-    private WebSocketsConfig webSocketsConfig;
+    private volatile WebSocketsConfig webSocketsConfig;
 
     public WebSocketsManagerImpl() {
         super(WebSocketsConfigBean.class);
-        addShutdownHook();
-    }
-
-    private void addShutdownHook() {
-        log.trace("Adding shutdown hook for ProcessHandler " + this);
-        Runtime.getRuntime().addShutdownHook(cleanupShutdownHook);
     }
 
     public void startWebSocketServer(Properties properties) {
@@ -88,6 +85,12 @@ public class WebSocketsManagerImpl extends ConfigurableManager<WebSocketsConfigB
             MessageProcessor messageProcessor = new MessageProcessor(webSocketServer);
             webSocketServer.setWebSocketMessageProcessor(messageProcessor);
             webSocketServer.start();
+
+            if ( resources.isReleased() ) {
+                isRunning.set(false);
+                stopServer();
+                throw new ChorusException("Stopped Web Socket server since the tests have ended");
+            }
         } else {
             //when multiple configurations are supported this will change
             log.error("Only one step server can be started");
@@ -146,8 +149,15 @@ public class WebSocketsManagerImpl extends ConfigurableManager<WebSocketsConfigB
         if ( isRunning.getAndSet(false) ) {
             log.debug("Stopping Web Sockets server");
             //TODO implement configuration by server name
+            stopServer();
+        }
+    }
+
+    private void stopServer() {
+        ChorusWebSocketServer server = webSocketServer;
+        if ( server != null ) { //may be null if the tests are aborted while a step is starting the server
             try {
-                webSocketServer.stop();
+                server.stop();
             } catch (Exception e) {
                 log.error("Failed while stopping web socket sever", e);
             }
@@ -159,6 +169,21 @@ public class WebSocketsManagerImpl extends ConfigurableManager<WebSocketsConfigB
 
         @ExecutionPriority(ExecutionPriority.WEB_SOCKETS_MANAGER_PRIORITY)
         class WebSocketsExecutionListener extends ExecutionListenerAdapter {
+
+            @Override
+            public void testsStarted(ExecutionToken testExecutionToken, List<FeatureToken> features) {
+                resources.testsStarted();
+            }
+
+            @Override
+            public void testsCompleted(ExecutionToken testExecutionToken, List<FeatureToken> features, Set<CataloguedStep> cataloguedSteps) {
+                resources.testsEnded();
+            }
+
+            @Override
+            public void testsAborted(ExecutionToken testExecutionToken, List<FeatureToken> features, HungStep hungStep) {
+                resources.testsEnded();
+            }
 
             @Override
             public void featureCompleted(ExecutionToken testExecutionToken, FeatureToken feature) {
@@ -246,20 +271,6 @@ public class WebSocketsManagerImpl extends ConfigurableManager<WebSocketsConfigB
         connectedClients.remove(clientId);
         alignedClients.remove(clientId);
         stepIdToInvoker.values().removeIf(stepInvoker -> stepInvoker.getClientId().equals(clientId));
-    }
-
-    /**
-     * If shut down before a scenario completes, try as hard as we can to cleanly close down any open web socket servers
-     */
-    private class CleanupShutdownHook extends Thread {
-        public void run() {
-            log.debug("Running Cleanup on shutdown for WebSocketsManager");
-            try {
-                stopWebSocketServer();
-            } catch (Throwable t) {
-                log.debug("Failed during cleanup", t);
-            }
-        }
     }
 
 //

@@ -137,6 +137,17 @@ public abstract class AbstractChorusOutputWriter implements ChorusOutputWriter {
         }
     }
 
+    @Override
+    public void printTestsAborted(HungStep hungStep) {
+        cancelStepAnimation();
+        printMessage(format("%nTests aborted, a step hung and did not respond to being interrupted:"));
+        printMessage("  Feature:  " + hungStep.getFeatureName());
+        printMessage("  Scenario: " + hungStep.getScenarioName());
+        printMessage("  Step:     " + hungStep.getStep());
+        printMessage("Any steps, scenarios and features after this were not run. The step was blocked here:");
+        printMessage(hungStep.getStackTrace());
+    }
+
     protected void printCataloguedSteps(Set<CataloguedStep> cataloguedSteps) {
         new StepCatalogueWriter().printStepCatalogue(cataloguedSteps, this::printMessage);
     }

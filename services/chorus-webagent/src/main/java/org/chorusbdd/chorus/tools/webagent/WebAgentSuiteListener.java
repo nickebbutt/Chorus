@@ -133,6 +133,19 @@ public class WebAgentSuiteListener implements ExecutionListener {
     }
 
     @Override
+    public void testsAborted(final ExecutionToken testExecutionToken, final List<FeatureToken> features, final HungStep hungStep) {
+        eventPropagator.execute(new Runnable() {
+            public void run() {
+                //The results don't include the feature and scenario which hung, so without this the suite may be shown as passed
+                //We can change the token here since it is our own copy, deserialized from the message sent by the interpreter
+                testExecutionToken.incrementScenariosFailed();
+                testExecutionToken.incrementFeaturesFailed();
+                executionListenerSupport.notifyTestsAborted(testExecutionToken, features, hungStep);
+            }
+        });
+    }
+
+    @Override
     public void featureStarted(final ExecutionToken testExecutionToken, final FeatureToken feature) {
         eventPropagator.execute(new Runnable() {
             public void run() {

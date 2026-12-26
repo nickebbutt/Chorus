@@ -149,14 +149,30 @@ public class ExecutionListenerSupport {
         safelyInvokeCallback("testsCompleted", l -> l.testsCompleted(t, features, cataloguedSteps), listeners);
     }
 
+    public void notifyTestsAborted(ExecutionToken t, List<FeatureToken> features, HungStep hungStep) {
+        safelyInvokeCallback("testsAborted", l -> l.testsAborted(t, features, hungStep), listeners);
+    }
+
     private void safelyInvokeCallback(String callbackName, Consumer<ExecutionListener> c, Collection<PrioritisedListener> prioritisedListeners) {
+        Error error = null;
         for (PrioritisedListener p : prioritisedListeners) {
             ExecutionListener l = p.getListener();
             try {
                 c.accept(l);
+            } catch (Error e) {
+                //still notify the other listeners, they may need to release resources
+                if ( error == null ) {
+                    error = e;
+                } else {
+                    error.addSuppressed(e);
+                }
             } catch (Exception e) {
                 log.error(format("ExecutionListener of class %s throw exception during callback %s", l.getClass().getName(), callbackName), e);
             }
+        }
+
+        if ( error != null ) {
+            throw error;
         }
     }
     

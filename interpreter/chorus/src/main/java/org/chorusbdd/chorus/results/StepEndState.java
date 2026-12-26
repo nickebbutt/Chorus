@@ -33,6 +33,7 @@ public enum StepEndState {
     /**
      * Initial state, before feature executes
      * No step should be left in this state once a scenario has finished
+     * If the tests are aborted because a step hangs, the step which hung and any which would have followed remain in this state
      */
     NOT_RUN,
     
@@ -69,7 +70,8 @@ public enum StepEndState {
     DRYRUN,
     
     /**
-     * If a scenario times out, the current step will finish with TIMEOUT state and subsequent will be SKIPPED
+     * If a scenario times out and the current step responds to being interrupted, the step will finish with TIMEOUT state and
+     * subsequent steps will be SKIPPED
      */
     TIMEOUT
 }

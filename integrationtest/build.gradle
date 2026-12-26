@@ -30,6 +30,9 @@ test {
     // stricter filter (with !*) plus jdk.serialFilterFactory via TestJmxExecutionListener.
     // A permissive '*' here keeps Gradle's own WorkerConfigSerializer happy.
     jvmArgs '-Djdk.serialFilter=maxdepth=20;maxrefs=10000;maxbytes=10485760;*'
+
+    // TestAbortCleanup checks that no shutdown hooks are left behind after a test run
+    jvmArgs '--add-opens=java.base/java.lang=ALL-UNNAMED'
 }
 
 dependencies {

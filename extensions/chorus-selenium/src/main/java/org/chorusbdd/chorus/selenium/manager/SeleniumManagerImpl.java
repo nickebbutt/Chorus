@@ -30,11 +30,14 @@ import org.chorusbdd.chorus.executionlistener.ExecutionListenerAdapter;
 import org.chorusbdd.chorus.handlerconfig.ConfigurableManager;
 import org.chorusbdd.chorus.logging.ChorusLog;
 import org.chorusbdd.chorus.logging.ChorusLogFactory;
+import org.chorusbdd.chorus.results.CataloguedStep;
 import org.chorusbdd.chorus.results.ExecutionToken;
 import org.chorusbdd.chorus.results.FeatureToken;
+import org.chorusbdd.chorus.results.HungStep;
 import org.chorusbdd.chorus.results.ScenarioToken;
 import org.chorusbdd.chorus.selenium.config.SeleniumConfig;
 import org.chorusbdd.chorus.selenium.config.SeleniumConfigBean;
+import org.chorusbdd.chorus.subsystem.SubsystemResources;
 import org.chorusbdd.chorus.util.ChorusException;
 import org.chorusbdd.chorus.util.FileUtils;
 import org.chorusbdd.chorus.util.assertion.ChorusAssert;
@@ -57,25 +60,21 @@ public class SeleniumManagerImpl extends ConfigurableManager<SeleniumConfigBean>
 
     private ChorusLog log = ChorusLogFactory.getLog(SeleniumManagerImpl.class);
 
-    private Map<String, NamedWebDriver> webDriverMap = new LinkedHashMap<>();
+    private final Map<String, NamedWebDriver> webDriverMap = Collections.synchronizedMap(new LinkedHashMap<>());
     
-    private String lastOpenedBrowserConfigName = "N/A";
+    private volatile String lastOpenedBrowserConfigName = "N/A";
 
     private FeatureToken feature;
 
-    private CleanupShutdownHook cleanupShutdownHook = new CleanupShutdownHook();
+    /**
+     * Not cleanly closing down any open web drivers can leave selenium hub in an inoperable state
+     */
+    private final SubsystemResources resources = new SubsystemResources("SeleniumManager", this::quitAndRemoveAllWebDrivers);
 
     public SeleniumManagerImpl() {
         super(SeleniumConfigBean.class);
-        addShutdownHook();
     }
     
-    private void addShutdownHook() {
-        log.trace("Adding shutdown hook for SeleniumManager " + this);
-        Runtime.getRuntime().addShutdownHook(cleanupShutdownHook);
-    }
-    
-
     @Override
     public void openABrowser(Properties properties, String configName) {
         SeleniumConfig seleniumConfig = createAndValidateConfig(properties, configName);
@@ -86,6 +85,11 @@ public class SeleniumManagerImpl extends ConfigurableManager<SeleniumConfigBean>
         WebDriver webDriver = webDriverFactory.createWebDriver(seleniumConfig);
         NamedWebDriver namedWebDriver = new NamedWebDriver(configName, seleniumConfig, webDriver);
         addNamedWebDriver(configName, namedWebDriver);
+
+        if ( resources.isReleased() ) {
+            quitAndRemoveWebDrivers(singletonList(namedWebDriver));
+            throw new ChorusException("Closed browser " + configName + " since the tests have ended");
+        }
     }
 
     private SeleniumConfig createAndValidateConfig(Properties properties, String configName) {
@@ -178,6 +182,21 @@ public class SeleniumManagerImpl extends ConfigurableManager<SeleniumConfigBean>
         class SeleniumExecutionListenerAdapter extends ExecutionListenerAdapter {
 
             @Override
+            public void testsStarted(ExecutionToken testExecutionToken, List<FeatureToken> features) {
+                resources.testsStarted();
+            }
+
+            @Override
+            public void testsCompleted(ExecutionToken testExecutionToken, List<FeatureToken> features, Set<CataloguedStep> cataloguedSteps) {
+                resources.testsEnded();
+            }
+
+            @Override
+            public void testsAborted(ExecutionToken testExecutionToken, List<FeatureToken> features, HungStep hungStep) {
+                resources.testsEnded();
+            }
+
+            @Override
             public void featureStarted(ExecutionToken testExecutionToken, FeatureToken feature) {
                 SeleniumManagerImpl.this.feature = feature;
             }
@@ -202,8 +221,7 @@ public class SeleniumManagerImpl extends ConfigurableManager<SeleniumConfigBean>
             }
 
             private List<NamedWebDriver> getNamedWebDriversWithScope(Scope scope) {
-                return webDriverMap
-                        .values()
+                return getAllWebDrivers()
                         .stream()
                         .filter(wd -> wd.getSeleniumConfig().getScope() == scope)
                         .collect(Collectors.toList());
@@ -215,8 +233,19 @@ public class SeleniumManagerImpl extends ConfigurableManager<SeleniumConfigBean>
 
     private void quitAndRemoveAllWebDrivers() {
         log.debug("Quitting and removing all web drivers");
-        List<NamedWebDriver> webDrivers = new LinkedList<>(webDriverMap.values());
-        quitAndRemoveWebDrivers(webDrivers);
+        getAllWebDrivers().forEach(d -> {
+            try {
+                quitAndRemoveWebDrivers(singletonList(d));
+            } catch (Exception e) {
+                log.error("Failed to quit web driver named " + d.getName(), e); //carry on and quit the others
+            }
+        });
+    }
+
+    private List<NamedWebDriver> getAllWebDrivers() {
+        synchronized (webDriverMap) { //required when iterating a synchronizedMap
+            return new ArrayList<>(webDriverMap.values());
+        }
     }
 
     private void quitAndRemoveWebDrivers(List<NamedWebDriver> l) {
@@ -238,23 +267,6 @@ public class SeleniumManagerImpl extends ConfigurableManager<SeleniumConfigBean>
             d.getWebDriver().quit();
         }
     }
-
-    /**
-     * If shut down before a scenario completes, try as hard as we can to cleanly close down any open web drivers
-     * Not doing so can leave selenium hub in an inoperable state
-     */
-    private class CleanupShutdownHook extends Thread {
-
-        public void run() {
-            log.debug("Running Cleanup on shutdown for Selenium Manager");
-            try {
-                quitAndRemoveAllWebDrivers();
-            } catch (Throwable t) {
-                log.debug("Failed during cleanup", t);
-            }
-        }
-    }
-
 
     /**
      * Create a new instance of the configured WebDriverFactory

@@ -142,4 +142,15 @@ public class SpringContextSupport {
         springInjector.disposeContext(handler);
     }
 
+    /**
+     * Dispose any contexts which remain when the tests are aborted, since the handlers' scopes never end
+     */
+    void disposeAll() {
+        try {
+            springInjector.disposeAllContexts();
+        } catch (Throwable t) {
+            log.error("Failed to dispose Spring contexts", t);
+        }
+    }
+
 }
